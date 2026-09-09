@@ -1448,7 +1448,7 @@ function insertSampleReservation() {
     'Confirmado',
     'Sinal 50% Pago (Confirmado)',
     'LA-8012 (LATAM)',
-    'Carlos Silva',
+    'Eduardo Silveira',
     'Chevrolet Spin Premier 7L (SP-LIT7A24)',
     'Reserva de teste inserida para verificação de layout.'
   ]);

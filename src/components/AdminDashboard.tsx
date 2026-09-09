@@ -818,8 +818,8 @@ function setupMotoristasSheet(ss) {
   sheet.getRange(1, 1, 1, headers.length).setValues([headers]).setBackground('#1E293B').setFontColor('#F8FAFC').setFontWeight('bold');
   sheet.setFrozenRows(1);
   if (sheet.getLastRow() <= 1) {
-    sheet.appendRow(['drv-01', 'Carlos Silva', '(12) 98877-6655', 'carlos@litoralemmovimento.com.br', 'Chevrolet Spin Premier 7L', 'SP-LIT7A24', 'Disponível', 4.98, 342, '12988776655']);
-    sheet.appendRow(['drv-02', 'Marcos Oliveira', '(11) 97654-3210', 'marcos@litoralemmovimento.com.br', 'Chevrolet Spin LTZ 7L', 'SP-MOV7B88', 'Disponível', 4.95, 289, '11976543210']);
+    sheet.appendRow(['drv-01', 'Eduardo Silveira', '(12) 98850-6597', 'eduardo.motorista@litoralemmovimento.com.br', 'Chevrolet Spin Premier 7L', 'SP-LIT7A24', 'Disponível', 4.98, 342, '12988506597']);
+    sheet.appendRow(['drv-02', 'Edivam Santos', '(12) 98850-6597', 'edivam.motorista@litoralemmovimento.com.br', 'Chevrolet Spin LTZ 7L', 'SP-MOV7B88', 'Disponível', 4.95, 289, '12988506597']);
   }
   return sheet;
 }
@@ -1967,10 +1967,10 @@ function createJsonResponse(data) {
 
               <div className="flex items-center gap-3 text-xs">
                 <span className="flex items-center gap-1.5">
-                  <span className="w-3 h-3 rounded-full bg-slate-900" /> Motorista 1 (Carlos)
+                  <span className="w-3 h-3 rounded-full bg-slate-900" /> Motorista 1 (Eduardo)
                 </span>
                 <span className="flex items-center gap-1.5">
-                  <span className="w-3 h-3 rounded-full bg-sky-600" /> Motorista 2 (Marcos)
+                  <span className="w-3 h-3 rounded-full bg-sky-600" /> Motorista 2 (Edivam)
                 </span>
                 <span className="flex items-center gap-1.5">
                   <span className="w-3 h-3 rounded-full bg-amber-500" /> Pendente de Alocação
