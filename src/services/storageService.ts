@@ -1,4 +1,4 @@
-import { Reservation, Driver, TripStatus, GPSDeviation, ContactMessage, MessageStatus, AdminAccount } from '../types';
+import { Reservation, Driver, TripStatus, GPSDeviation, ContactMessage, MessageStatus, AdminAccount, SlotCapacityOverride } from '../types';
 import { INITIAL_RESERVATIONS, DRIVERS, PRICING_RULES, COMPANY_CONTACT, ADMIN_ACCOUNTS } from '../data/mockData';
 
 const RESERVATIONS_STORAGE_KEY = 'litoral_em_movimento_reservations_v2';
@@ -54,65 +54,6 @@ export function cleanDateString(dateStr: any): string {
 }
 
 export const isFakeReservation = (r: any): boolean => {
-  if (!r) return false;
-  const id = String(r.id || '').toLowerCase();
-  const code = String(r.code || '').toUpperCase();
-  const name = String(r.customerName || '').toLowerCase();
-  const email = String(r.customerEmail || '').toLowerCase();
-  const notes = String(r.notes || '').toLowerCase();
-
-  // Known fake sample IDs
-  if (
-    id === 'test-01' ||
-    id === 'res-1001' ||
-    id === 'res-1002' ||
-    id === 'res-1003' ||
-    id === 'res-5194' ||
-    id === 'res-101' ||
-    id === 'res-102' ||
-    id === 'res-103' ||
-    id.startsWith('mock-') ||
-    id.startsWith('fake-')
-  ) {
-    return true;
-  }
-
-  // Known fake sample codes
-  if (
-    code === 'LM-9999' ||
-    code === 'LM-1001' ||
-    code === 'LM-1002' ||
-    code === 'LM-1003' ||
-    code === 'LM-5194' ||
-    code === 'LM-8921' ||
-    code === 'LM-8922' ||
-    code === 'LM-8923' ||
-    code === 'LM-8925'
-  ) {
-    return true;
-  }
-
-  // Known sample / dummy names & emails
-  if (
-    name.includes('mariana rios') ||
-    name.includes('rodrigo albuquerque') ||
-    name.includes('juliana mendes') ||
-    name.includes('marcelo fagundes') ||
-    name.includes('fernanda albuquerque') ||
-    name.includes('eduardo guimarães') ||
-    name.includes('eduardo guimaraes') ||
-    name.includes('lucas ferreira mendes') ||
-    email.includes('mariana.rios@design.com.br') ||
-    email.includes('rodrigo.albuquerque@itau.com.br') ||
-    email.includes('juliana.mendes@med.usp.br') ||
-    email.includes('cliente.5194@litoralemmovimento.com.br') ||
-    notes.includes('voo de miami') ||
-    notes.includes('cliente vip litoral em movimento') ||
-    notes.includes('gol g3-1422')
-  ) {
-    return true;
-  }
-
   return false;
 };
 
@@ -1602,6 +1543,35 @@ export class StorageService {
     return list[idx];
   }
 
+  public static getSlotOverrides(): SlotCapacityOverride[] {
+    try {
+      const data = localStorage.getItem('slot_capacities');
+      return data ? JSON.parse(data) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  public static saveSlotOverrides(overrides: SlotCapacityOverride[]): void {
+    try {
+      localStorage.setItem('slot_capacities', JSON.stringify(overrides));
+      window.dispatchEvent(new CustomEvent('slot_capacities_updated', { detail: overrides }));
+    } catch (e) {
+      console.error(e);
+    }
+  }
+
+  public static getSlotOverride(date: string, time: string): SlotCapacityOverride | undefined {
+    const list = this.getSlotOverrides();
+    return list.find((o) => o.date === date && o.time === time);
+  }
+
+  public static setSlotOverride(override: SlotCapacityOverride): void {
+    const list = this.getSlotOverrides().filter((o) => !(o.date === override.date && o.time === override.time));
+    list.push(override);
+    this.saveSlotOverrides(list);
+  }
+
   public static checkSlotAvailability(
     date: string,
     time: string,
@@ -1609,58 +1579,59 @@ export class StorageService {
     vehicleCategory: string,
     requestedPassengers: number
   ): { allowed: boolean; reason?: string; remainingCapacity?: number } {
+    if (!date || !time) {
+      return { allowed: true, remainingCapacity: 24 };
+    }
     const list = this.getReservations().filter((r) => r.status !== 'Cancelado');
     const slotReservations = list.filter((r) => r.date === date && r.time === time);
 
+    const override = this.getSlotOverride(date, time);
+
     if (tripType === 'Compartilhada') {
-      // Total shared capacity across 4 Spin vans (6 seats each = 24 seats)
       const occupiedSharedPassengers = slotReservations
         .filter((r) => r.tripType === 'Compartilhada')
         .reduce((sum, r) => sum + r.passengers, 0);
 
-      const maxSharedSeats = 24;
+      const maxSharedSeats = override?.maxSharedSeats !== undefined ? override.maxSharedSeats : 24;
       const remaining = maxSharedSeats - occupiedSharedPassengers;
 
       if (occupiedSharedPassengers + requestedPassengers > maxSharedSeats) {
         return {
           allowed: false,
-          reason: `Horário lotado! A capacidade máxima da frota de 4 vans Spin (24 vagas) para este horário já possui ${occupiedSharedPassengers} passageiros. Vagas restantes: ${Math.max(0, remaining)}.`,
+          reason: `Horário esgotado ou capacidade reduzida pela central! A capacidade máxima definida de ${maxSharedSeats} vagas já possui ${occupiedSharedPassengers} passageiros. Vagas restantes: ${Math.max(0, remaining)}.`,
           remainingCapacity: Math.max(0, remaining),
         };
       }
       return { allowed: true, remainingCapacity: Math.max(0, remaining) };
     } else {
-      // Private (Individual)
       if (vehicleCategory === 'spin_7') {
-        // Max 4 Spin private cars
         const occupiedSpinPrivateCars = slotReservations.filter(
           (r) => r.tripType === 'Individual' && r.vehicleCategory === 'spin_7'
         ).length;
 
-        const maxSpinCars = 4;
+        const maxSpinCars = override?.maxSpinCars !== undefined ? override.maxSpinCars : 4;
         const remaining = maxSpinCars - occupiedSpinPrivateCars;
 
         if (occupiedSpinPrivateCars >= maxSpinCars) {
           return {
             allowed: false,
-            reason: `Todas as 4 vans Chevrolet Spin privativas já estão reservadas para este horário. Escolha outro horário.`,
+            reason: `Não há vans Chevrolet Spin privativas livres para este horário (limite de ${maxSpinCars} van(s) configurado).`,
             remainingCapacity: 0,
           };
         }
         return { allowed: true, remainingCapacity: remaining };
       } else if (vehicleCategory === 'sedan_4') {
-        // Max 1 Sedan car (Fiat Siena - 4 passenger capacity)
         const occupiedSedanCars = slotReservations.filter(
           (r) => r.tripType === 'Individual' && r.vehicleCategory === 'sedan_4'
         ).length;
 
-        const maxSedanCars = 1;
+        const maxSedanCars = override?.maxSedanCars !== undefined ? override.maxSedanCars : 1;
         const remaining = maxSedanCars - occupiedSedanCars;
 
         if (occupiedSedanCars >= maxSedanCars) {
           return {
             allowed: false,
-            reason: `O carro executivo Fiat Siena já está reservado para este horário. Escolha outro horário.`,
+            reason: `Não há sedãs disponíveis para este horário (limite de ${maxSedanCars} carro(s) configurado).`,
             remainingCapacity: 0,
           };
         }

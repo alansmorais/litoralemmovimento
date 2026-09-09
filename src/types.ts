@@ -137,3 +137,12 @@ export interface ContactMessage {
   answeredAt?: string;
   answeredBy?: string;
 }
+
+export interface SlotCapacityOverride {
+  date: string; // YYYY-MM-DD
+  time: string; // HH:mm
+  maxSharedSeats?: number; // Default: 24
+  maxSpinCars?: number; // Default: 4
+  maxSedanCars?: number; // Default: 1
+}
+

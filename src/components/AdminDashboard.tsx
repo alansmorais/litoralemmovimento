@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { StorageService } from '../services/storageService';
-import { Reservation, Driver, AdminAccount, TripStatus, GPSDeviation, ContactMessage, MessageStatus } from '../types';
+import { Reservation, Driver, AdminAccount, TripStatus, GPSDeviation, ContactMessage, MessageStatus, SlotCapacityOverride } from '../types';
 import { ADMIN_ACCOUNTS, DRIVERS, PRICING_RULES } from '../data/mockData';
 import {
   LayoutDashboard,
@@ -120,6 +120,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [destinationFilter, setDestinationFilter] = useState<string>('all');
   const [activeTab, setActiveTab] = useState<'reservations' | 'calendar' | 'messages' | 'stats' | 'gps-audit' | 'team'>('reservations');
+  const [slotOverrides, setSlotOverrides] = useState<SlotCapacityOverride[]>(() => StorageService.getSlotOverrides());
+  const [overrideDate, setOverrideDate] = useState<string>(() => {
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    return tomorrow.toISOString().split('T')[0];
+  });
+  const [overrideTime, setOverrideTime] = useState<string>('11:30');
+  const [overrideShared, setOverrideShared] = useState<number>(24);
+  const [overrideSpin, setOverrideSpin] = useState<number>(4);
+  const [overrideSedan, setOverrideSedan] = useState<number>(1);
   const [isToolsMenuOpen, setIsToolsMenuOpen] = useState(false);
   const [assigningDriverReservation, setAssigningDriverReservation] = useState<Reservation | null>(null);
 
@@ -309,6 +319,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       window.removeEventListener('admins_updated', handleAdminsUpdate);
     };
   }, []);
+
+  const handleSaveOverride = () => {
+    const override: SlotCapacityOverride = {
+      date: overrideDate,
+      time: overrideTime,
+      maxSharedSeats: Number(overrideShared),
+      maxSpinCars: Number(overrideSpin),
+      maxSedanCars: Number(overrideSedan),
+    };
+    StorageService.setSlotOverride(override);
+    setSlotOverrides(StorageService.getSlotOverrides());
+    alert(`Capacidade salva com sucesso para ${overrideDate} às ${overrideTime}!`);
+  };
+
+  const handleRemoveOverride = (date: string, time: string) => {
+    const list = slotOverrides.filter((o) => !(o.date === date && o.time === time));
+    StorageService.saveSlotOverrides(list);
+    setSlotOverrides(list);
+  };
 
   const handleToggleAdminStatus = async (adminId: string, newStatus: 'Ativo' | 'Inativo') => {
     const target = admins.find((a) => a.id === adminId);
@@ -1949,8 +1978,148 @@ function createJsonResponse(data) {
               </div>
             </div>
 
+            {/* CAPACITY OVERRIDES MANAGEMENT PANEL */}
+            <div className="bg-slate-50 p-5 rounded-2xl border border-slate-200 grid grid-cols-1 md:grid-cols-12 gap-6">
+              <div className="md:col-span-5 space-y-4">
+                <div>
+                  <h4 className="font-bold text-sm text-slate-900 flex items-center gap-1.5">
+                    <Car className="w-4 h-4 text-amber-500" />
+                    <span>Definir Limites de Frota por Horário</span>
+                  </h4>
+                  <p className="text-[11px] text-slate-500">
+                    Ajuste quantos carros/vagas estão disponíveis para um dia e horário específico para evitar overbooking.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">Data:</label>
+                    <input
+                      type="date"
+                      value={overrideDate}
+                      onChange={(e) => setOverrideDate(e.target.value)}
+                      className="w-full text-xs p-2 rounded-lg border border-slate-300 bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">Horário:</label>
+                    <select
+                      value={overrideTime}
+                      onChange={(e) => setOverrideTime(e.target.value)}
+                      className="w-full text-xs p-2 rounded-lg border border-slate-300 bg-white"
+                    >
+                      <option value="05:00">05:00</option>
+                      <option value="08:30">08:30</option>
+                      <option value="11:30">11:30</option>
+                      <option value="13:00">13:00</option>
+                      <option value="14:00">14:00</option>
+                      <option value="14:30">14:30</option>
+                      <option value="17:30">17:30</option>
+                      <option value="18:30">18:30</option>
+                      <option value="21:30">21:30</option>
+                      <option value="22:00">22:00</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <label className="block text-[9px] font-bold text-slate-700 uppercase mb-1" title="Vagas Compartilhadas totais">Vagas Comp.:</label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      value={overrideShared}
+                      onChange={(e) => setOverrideShared(Number(e.target.value))}
+                      className="w-full text-xs p-2 rounded-lg border border-slate-300 bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[9px] font-bold text-slate-700 uppercase mb-1" title="Chevrolet Spin Privativas">Vans Spin (Priv):</label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="10"
+                      value={overrideSpin}
+                      onChange={(e) => setOverrideSpin(Number(e.target.value))}
+                      className="w-full text-xs p-2 rounded-lg border border-slate-300 bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[9px] font-bold text-slate-700 uppercase mb-1" title="Sedã Fiat Siena">Sedãs Siena (Priv):</label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="10"
+                      value={overrideSedan}
+                      onChange={(e) => setOverrideSedan(Number(e.target.value))}
+                      className="w-full text-xs p-2 rounded-lg border border-slate-300 bg-white"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleSaveOverride}
+                  className="w-full bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold py-2 rounded-xl transition-colors shadow-2xs cursor-pointer flex items-center justify-center gap-1.5"
+                >
+                  <Save className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Salvar Regra de Capacidade</span>
+                </button>
+              </div>
+
+              <div className="md:col-span-7 space-y-3">
+                <div className="flex justify-between items-center">
+                  <h4 className="font-bold text-xs text-slate-900">Regras de Capacidade Ativas</h4>
+                  <span className="text-[10px] text-slate-400">Total: {slotOverrides.length}</span>
+                </div>
+
+                {slotOverrides.length === 0 ? (
+                  <div className="text-center py-8 bg-white border border-dashed border-slate-300 rounded-xl">
+                    <p className="text-xs text-slate-400 font-medium">
+                      Nenhuma regra de capacidade personalizada. Todas as datas usam o padrão da frota:
+                    </p>
+                    <p className="text-[10px] text-slate-500 mt-1">
+                      🚘 4 Chevrolet Spin (24 vagas compartilhadas ou 4 privativos) + 1 Siena (1 privativo)
+                    </p>
+                  </div>
+                ) : (
+                  <div className="max-h-[220px] overflow-y-auto space-y-2 pr-1.5">
+                    {slotOverrides.map((ov, index) => (
+                      <div key={index} className="bg-white p-3 rounded-xl border border-slate-200 flex items-center justify-between shadow-3xs text-xs">
+                        <div>
+                          <div className="font-bold text-slate-900">
+                            📅 {ov.date} às {ov.time}
+                          </div>
+                          <div className="text-[11px] text-slate-600 mt-0.5 space-x-2">
+                            <span>👥 Comp: <strong className="text-amber-600">{ov.maxSharedSeats ?? 24}</strong> vagas</span>
+                            <span>•</span>
+                            <span>🚙 Spins: <strong className="text-indigo-600">{ov.maxSpinCars ?? 4}</strong></span>
+                            <span>•</span>
+                            <span>🚗 Siena: <strong className="text-emerald-600">{ov.maxSedanCars ?? 1}</strong></span>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveOverride(ov.date, ov.time)}
+                          className="p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-lg transition-colors cursor-pointer"
+                          title="Remover Regra"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
             {/* Schedule List sorted by Date and Time */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="border-t border-slate-100 pt-4">
+              <h4 className="font-serif-display font-bold text-sm text-slate-900 mb-4">
+                Próximas Viagens Agendadas
+              </h4>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {reservations
                 .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))
                 .map((trip) => (
@@ -1989,6 +2158,7 @@ function createJsonResponse(data) {
                     </div>
                   </div>
                 ))}
+              </div>
             </div>
           </div>
         )}
