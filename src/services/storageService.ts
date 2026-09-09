@@ -1602,7 +1602,87 @@ export class StorageService {
     return list[idx];
   }
 
+  public static checkSlotAvailability(
+    date: string,
+    time: string,
+    tripType: string,
+    vehicleCategory: string,
+    requestedPassengers: number
+  ): { allowed: boolean; reason?: string; remainingCapacity?: number } {
+    const list = this.getReservations().filter((r) => r.status !== 'Cancelado');
+    const slotReservations = list.filter((r) => r.date === date && r.time === time);
+
+    if (tripType === 'Compartilhada') {
+      // Total shared capacity across 4 Spin vans (6 seats each = 24 seats)
+      const occupiedSharedPassengers = slotReservations
+        .filter((r) => r.tripType === 'Compartilhada')
+        .reduce((sum, r) => sum + r.passengers, 0);
+
+      const maxSharedSeats = 24;
+      const remaining = maxSharedSeats - occupiedSharedPassengers;
+
+      if (occupiedSharedPassengers + requestedPassengers > maxSharedSeats) {
+        return {
+          allowed: false,
+          reason: `Horário lotado! A capacidade máxima da frota de 4 vans Spin (24 vagas) para este horário já possui ${occupiedSharedPassengers} passageiros. Vagas restantes: ${Math.max(0, remaining)}.`,
+          remainingCapacity: Math.max(0, remaining),
+        };
+      }
+      return { allowed: true, remainingCapacity: Math.max(0, remaining) };
+    } else {
+      // Private (Individual)
+      if (vehicleCategory === 'spin_7') {
+        // Max 4 Spin private cars
+        const occupiedSpinPrivateCars = slotReservations.filter(
+          (r) => r.tripType === 'Individual' && r.vehicleCategory === 'spin_7'
+        ).length;
+
+        const maxSpinCars = 4;
+        const remaining = maxSpinCars - occupiedSpinPrivateCars;
+
+        if (occupiedSpinPrivateCars >= maxSpinCars) {
+          return {
+            allowed: false,
+            reason: `Todas as 4 vans Chevrolet Spin privativas já estão reservadas para este horário. Escolha outro horário.`,
+            remainingCapacity: 0,
+          };
+        }
+        return { allowed: true, remainingCapacity: remaining };
+      } else if (vehicleCategory === 'sedan_4') {
+        // Max 1 Sedan car (Fiat Siena - 4 passenger capacity)
+        const occupiedSedanCars = slotReservations.filter(
+          (r) => r.tripType === 'Individual' && r.vehicleCategory === 'sedan_4'
+        ).length;
+
+        const maxSedanCars = 1;
+        const remaining = maxSedanCars - occupiedSedanCars;
+
+        if (occupiedSedanCars >= maxSedanCars) {
+          return {
+            allowed: false,
+            reason: `O carro executivo Fiat Siena já está reservado para este horário. Escolha outro horário.`,
+            remainingCapacity: 0,
+          };
+        }
+        return { allowed: true, remainingCapacity: remaining };
+      }
+    }
+    return { allowed: true };
+  }
+
   public static addReservation(reservation: Omit<Reservation, 'id' | 'code' | 'createdAt'>): Reservation {
+    const availability = this.checkSlotAvailability(
+      reservation.date,
+      reservation.time,
+      reservation.tripType,
+      reservation.vehicleCategory,
+      reservation.passengers
+    );
+
+    if (!availability.allowed) {
+      throw new Error(availability.reason || 'Horário esgotado ou indisponível.');
+    }
+
     const list = this.getReservations();
     const newCode = `LM-${Math.floor(1000 + Math.random() * 9000)}`;
     const newId = `res-${Date.now()}`;

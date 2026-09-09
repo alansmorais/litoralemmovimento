@@ -210,6 +210,9 @@ export const BookingFormSection: React.FC<BookingFormSectionProps> = ({
     heavyLuggageCount,
   });
 
+  const sharedAvail = StorageService.checkSlotAvailability(date, time, 'Compartilhada', 'spin_7', passengers);
+  const spinPrivAvail = StorageService.checkSlotAvailability(date, time, 'Individual', 'spin_7', 1);
+
   const rawPriceInfo = StorageService.calculatePrice({
     origin,
     destination,
@@ -341,9 +344,9 @@ export const BookingFormSection: React.FC<BookingFormSectionProps> = ({
 
       setConfirmedReservation(saved);
       onBookingSuccess(saved);
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
-      alert('Houve um erro ao processar seu agendamento. Tente novamente.');
+      alert(err instanceof Error ? err.message : 'Houve um erro ao processar seu agendamento. Tente novamente.');
     } finally {
       setIsSubmitting(false);
     }
@@ -715,12 +718,17 @@ ${trackingLink}
                 </div>
               </div>
 
-              {/* Trip Type selection simplified */}
+              {/* Trip Type selection simplified with fleet capacity info */}
               <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-2">
-                <label className="block text-xs font-bold text-slate-900">
-                  Modalidade do Transfer:
-                </label>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs font-bold text-slate-900">
+                    Modalidade do Transfer:
+                  </label>
+                  <span className="text-[10px] text-slate-500 font-medium">
+                    Frota: 4 Vans Spin (24 vagas) + 1 Siena
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <button
                     type="button"
                     onClick={() => {
@@ -733,7 +741,12 @@ ${trackingLink}
                         : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
                     }`}
                   >
-                    <span>🚗 Privativo (Exclusivo)</span>
+                    <div className="flex justify-between items-center w-full">
+                      <span>🚗 Privativo (Exclusivo)</span>
+                      <span className="text-[10px] font-medium text-slate-500">
+                        {spinPrivAvail.remainingCapacity !== undefined ? `${spinPrivAvail.remainingCapacity}/4 vans livres` : ''}
+                      </span>
+                    </div>
                     <span className="text-[11px] text-amber-700 font-extrabold">
                       R$ {privatePriceInfo.totalPrice.toFixed(2).replace('.', ',')}
                     </span>
@@ -750,12 +763,27 @@ ${trackingLink}
                         : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
                     }`}
                   >
-                    <span>👥 Compartilhado (Por Vaga)</span>
+                    <div className="flex justify-between items-center w-full">
+                      <span>👥 Compartilhado (Por Vaga)</span>
+                      <span className="text-[10px] font-medium text-slate-500">
+                        {sharedAvail.remainingCapacity !== undefined ? `${sharedAvail.remainingCapacity}/24 vagas livres` : ''}
+                      </span>
+                    </div>
                     <span className="text-[11px] text-sky-700 font-extrabold">
                       R$ {(sharedPriceInfo.basePrice / Math.max(1, passengers)).toFixed(2).replace('.', ',')} / pes.
                     </span>
                   </button>
                 </div>
+                {!sharedAvail.allowed && tripType === 'Compartilhada' && (
+                  <p className="text-[11px] text-rose-600 font-bold bg-rose-50 p-2 rounded-lg mt-1">
+                    ⚠️ {sharedAvail.reason}
+                  </p>
+                )}
+                {!spinPrivAvail.allowed && tripType === 'Individual' && (
+                  <p className="text-[11px] text-rose-600 font-bold bg-rose-50 p-2 rounded-lg mt-1">
+                    ⚠️ {spinPrivAvail.reason}
+                  </p>
+                )}
               </div>
 
               {/* Proceed to Step 3 */}
