@@ -37,9 +37,74 @@
             0% { transform: rotate(0deg); }
             100% { transform: rotate(360deg); }
         }
+        .site-paused-lock {
+            overflow: hidden !important;
+            height: 100vh !important;
+        }
+        .site-paused-lock > :not(#site-maintenance-overlay):not(script) {
+            visibility: hidden !important;
+            pointer-events: none !important;
+        }
+        #site-maintenance-overlay {
+            position: fixed;
+            inset: 0;
+            z-index: 999999;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 24px;
+            background:
+                radial-gradient(circle at 50% 15%, rgba(245, 158, 11, 0.16), transparent 48%),
+                radial-gradient(circle at 80% 85%, rgba(217, 119, 6, 0.12), transparent 42%),
+                #020617;
+        }
+        #site-maintenance-overlay.is-unlocked {
+            display: none !important;
+        }
     </style>
 </head>
-<body class="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
+<body class="min-h-screen bg-slate-950 text-slate-100 flex flex-col site-paused-lock">
+    <div id="site-maintenance-overlay" role="dialog" aria-modal="true" aria-labelledby="app-maintenance-title">
+        <div class="w-full max-w-lg rounded-3xl border border-amber-400/25 bg-slate-900/95 px-7 py-10 text-center shadow-2xl">
+            <img src="./images/icon-logo.jpg" alt="Litoral em Movimento" class="w-20 h-20 rounded-2xl object-cover mx-auto mb-6 border border-amber-400/30 shadow-lg" onerror="this.style.display='none'">
+            <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-amber-500/10 border border-amber-400/30 text-amber-300 text-[11px] font-bold uppercase tracking-widest mb-5">
+                <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+                <span>Aviso aos clientes</span>
+            </div>
+            <h1 id="app-maintenance-title" class="text-4xl font-bold tracking-tight text-white mb-4">Voltamos em breve</h1>
+            <p class="text-sm text-slate-300 leading-relaxed max-w-md mx-auto mb-7">
+                Estamos realizando uma manutenção temporária no nosso sistema de reservas online.
+                Em breve voltaremos com tudo ao normal para atender você com segurança e pontualidade!
+            </p>
+            <p class="text-xs tracking-wide text-slate-400">Litoral em Movimento · São Paulo ⇄ Litoral Norte</p>
+            <a href="./#admin" class="mt-6 inline-block text-[11px] text-slate-400/80 hover:text-amber-300 underline underline-offset-4">Área administrativa</a>
+        </div>
+    </div>
+    <script>
+        (function () {
+            var API_BASE = "https://alansm-booking-api-production.alanpkmorais.workers.dev";
+            function unlockAppHtml() {
+                document.body.classList.remove("site-paused-lock");
+                var ov = document.getElementById("site-maintenance-overlay");
+                if (ov) ov.classList.add("is-unlocked");
+            }
+            async function checkStatus() {
+                try {
+                    var res = await fetch(API_BASE + "/api/salao-michelly/public-status", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: "{}"
+                    });
+                    var data = await res.json().catch(function () { return null; });
+                    if (res.ok && data && data.ok === true && data.locked === false) {
+                        unlockAppHtml();
+                    }
+                } catch (e) {}
+            }
+            checkStatus();
+            setInterval(checkStatus, 30000);
+        })();
+    </script>
 
     <!-- Loading Overlay -->
     <div id="loadingOverlay" class="hidden fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex flex-col items-center justify-center">
