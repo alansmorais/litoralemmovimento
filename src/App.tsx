@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Header } from './components/Header';
 import { HeroSection } from './components/HeroSection';
 import { WhatWeOfferSection } from './components/WhatWeOfferSection';
@@ -19,8 +19,16 @@ import { ContactSupportModal } from './components/ContactSupportModal';
 import { AdminAuthModal } from './components/AdminAuthModal';
 import { FloatingContactButton } from './components/FloatingContactButton';
 import { MobileBottomNav } from './components/MobileBottomNav';
+import { SiteMaintenanceOverlay } from './components/SiteMaintenanceOverlay';
+import { SaasMonthlyPixNotice } from './components/SaasMonthlyPixNotice';
 import { Reservation, TripType } from './types';
 import { StorageService } from './services/storageService';
+import {
+  DEFAULT_LOCKED_BILLING_STATUS,
+  SaasBillingStatusResponse,
+  fetchSharedBillingStatus,
+  fetchSharedPublicLockStatus,
+} from './services/saasBillingService';
 
 function getInitialView(): 'landing' | 'admin' {
   try {
@@ -65,6 +73,88 @@ export default function App() {
   const [isContactModalOpen, setIsContactModalOpen] = useState(false);
   const [isAdminAuthOpen, setIsAdminAuthOpen] = useState(false);
 
+  // Fail-closed shared SaaS billing lock (shared R$ 200/month Pix with Salão Michelly)
+  const [billingStatus, setBillingStatus] = useState<SaasBillingStatusResponse>(
+    DEFAULT_LOCKED_BILLING_STATUS
+  );
+  const [isPublicLocked, setIsPublicLocked] = useState<boolean>(true);
+
+  const isLocked =
+    currentView === 'admin'
+      ? Boolean(billingStatus?.cycle?.locked)
+      : Boolean(isPublicLocked);
+
+  const refreshAdminBilling = useCallback(async (): Promise<SaasBillingStatusResponse | null> => {
+    const updated = await fetchSharedBillingStatus();
+    if (updated) {
+      setBillingStatus(updated);
+      setIsPublicLocked(Boolean(updated.cycle?.locked));
+      return updated;
+    }
+    return null;
+  }, []);
+
+  const refreshPublicBilling = useCallback(async () => {
+    const { locked } = await fetchSharedPublicLockStatus();
+    setIsPublicLocked(locked);
+    if (!locked) {
+      setBillingStatus((prev) =>
+        prev.cycle.locked
+          ? { ...prev, cycle: { ...prev.cycle, locked: false, showNotice: false, paid: true } }
+          : prev
+      );
+    }
+  }, []);
+
+  // Poll shared Asaas billing status (fail-closed until payment is confirmed)
+  useEffect(() => {
+    if (currentView === 'admin') {
+      refreshAdminBilling();
+    } else {
+      refreshPublicBilling();
+    }
+
+    const hasOpenPix = Boolean(
+      currentView === 'admin' &&
+        billingStatus?.cycle?.showNotice &&
+        billingStatus?.asaas?.pendingPayment?.pixPayload
+    );
+    const shouldPoll = currentView === 'admin' ? Boolean(billingStatus?.cycle?.showNotice) : isPublicLocked;
+    if (!shouldPoll) return;
+
+    const intervalMs = hasOpenPix ? 15000 : 30000;
+    const timer = window.setInterval(() => {
+      if (currentView === 'admin') {
+        refreshAdminBilling();
+      } else {
+        refreshPublicBilling();
+      }
+    }, intervalMs);
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        if (currentView === 'admin') {
+          refreshAdminBilling();
+        } else {
+          refreshPublicBilling();
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [
+    currentView,
+    isPublicLocked,
+    billingStatus?.cycle?.showNotice,
+    billingStatus?.asaas?.pendingPayment?.pixPayload,
+    refreshAdminBilling,
+    refreshPublicBilling,
+  ]);
+
   // Sync with URL changes, hashes, and navigation events
   useEffect(() => {
     const handleLocationChange = () => {
@@ -80,27 +170,32 @@ export default function App() {
           setIsAdminAuthOpen(true);
         }
       } else if (hash === '#rastreio' || hash === '#tracking') {
-        setIsTrackModalOpen(true);
+        if (!isPublicLocked) {
+          setIsTrackModalOpen(true);
+        }
       } else if (hash === '#reservas' || hash === '#cliente' || hash === '#publico') {
         setCurrentView('landing');
       }
     };
 
-    // Deferred background synchronization with central server backend & Google Sheets
-    const syncTimer = setTimeout(() => {
-      StorageService.syncWithServer().catch((e) => console.warn('Boot sync with server:', e));
-      StorageService.fetchFromGoogleSheets().catch((e) => console.warn('Boot sync with Google Sheets:', e));
-    }, 1500);
-
     handleLocationChange();
     window.addEventListener('hashchange', handleLocationChange);
     window.addEventListener('popstate', handleLocationChange);
     return () => {
-      clearTimeout(syncTimer);
       window.removeEventListener('hashchange', handleLocationChange);
       window.removeEventListener('popstate', handleLocationChange);
     };
-  }, []);
+  }, [isPublicLocked]);
+
+  // Deferred background synchronization only when unlocked
+  useEffect(() => {
+    if (isLocked) return;
+    const syncTimer = setTimeout(() => {
+      StorageService.syncWithServer().catch((e) => console.warn('Boot sync with server:', e));
+      StorageService.fetchFromGoogleSheets().catch((e) => console.warn('Boot sync with Google Sheets:', e));
+    }, 1500);
+    return () => clearTimeout(syncTimer);
+  }, [isLocked]);
 
   const handleSelectSystem = (view: 'landing' | 'admin') => {
     StorageService.setPreferredView(view);
@@ -177,20 +272,36 @@ export default function App() {
     // Reservation booked successfully
   };
 
+  // Public site locked -> full-screen "Voltamos em breve" + admin login trigger
+  if (currentView === 'landing' && isPublicLocked) {
+    return (
+      <>
+        <SiteMaintenanceOverlay onOpenAdmin={handleOpenAdmin} />
+        <AdminAuthModal
+          isOpen={isAdminAuthOpen}
+          onClose={() => setIsAdminAuthOpen(false)}
+          onSuccess={handleAdminAuthSuccess}
+        />
+      </>
+    );
+  }
+
   return (
     <div
       className="w-full min-h-[100dvh] flex flex-col overflow-x-hidden bg-slate-50 text-slate-900 justify-between"
     >
       {/* 1. Header */}
-      <Header
-        currentView={currentView}
-        setCurrentView={setCurrentView}
-        onOpenTrackModal={() => handleOpenTrackModal()}
-        onOpenAIModal={() => setIsAIModalOpen(true)}
-        onOpenAdmin={handleOpenAdmin}
-        onScrollToBooking={scrollToBooking}
-        onOpenContactModal={() => setIsContactModalOpen(true)}
-      />
+      {!(currentView === 'admin' && billingStatus.cycle.locked) && (
+        <Header
+          currentView={currentView}
+          setCurrentView={setCurrentView}
+          onOpenTrackModal={() => handleOpenTrackModal()}
+          onOpenAIModal={() => setIsAIModalOpen(true)}
+          onOpenAdmin={handleOpenAdmin}
+          onScrollToBooking={scrollToBooking}
+          onOpenContactModal={() => setIsContactModalOpen(true)}
+        />
+      )}
 
       {/* Main Content Area based on active view */}
       <main className="flex-1 flex flex-col w-full">
@@ -293,10 +404,69 @@ export default function App() {
           </>
         )}
 
-        {currentView === 'admin' && (
-          <AdminDashboard
-            onBackToSite={handleLogoutAdmin}
-          />
+        {currentView === 'admin' && billingStatus.cycle.locked && (
+          <div className="min-h-[100dvh] bg-slate-100 flex flex-col">
+            <header className="bg-slate-950 text-white border-b border-amber-400/20 px-4 sm:px-8 py-4 flex items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <img
+                  src="./images/icon-logo.jpg"
+                  alt="Litoral em Movimento"
+                  className="w-9 h-9 rounded-xl object-cover border border-amber-400/30"
+                  onError={(e) => {
+                    (e.currentTarget as HTMLImageElement).style.display = 'none';
+                  }}
+                />
+                <div>
+                  <div className="text-sm sm:text-base font-bold leading-tight">
+                    Litoral em Movimento
+                  </div>
+                  <div className="text-[11px] text-amber-300/90">
+                    Painel Administrativo · Bloqueio por Pendência
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleLogoutAdmin}
+                className="px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-semibold text-white cursor-pointer"
+              >
+                Sair do Painel
+              </button>
+            </header>
+
+            <div className="flex-1 p-4 sm:p-8 flex items-start justify-center">
+              <div className="w-full max-w-4xl">
+                <SaasMonthlyPixNotice
+                  status={billingStatus}
+                  onStatusChange={(next) => {
+                    setBillingStatus(next);
+                    setIsPublicLocked(Boolean(next.cycle?.locked));
+                  }}
+                  onRefreshStatus={refreshAdminBilling}
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {currentView === 'admin' && !billingStatus.cycle.locked && (
+          <>
+            {billingStatus.cycle.showNotice && (
+              <div className="px-4 sm:px-8 pt-6 max-w-7xl mx-auto w-full">
+                <SaasMonthlyPixNotice
+                  status={billingStatus}
+                  onStatusChange={(next) => {
+                    setBillingStatus(next);
+                    setIsPublicLocked(Boolean(next.cycle?.locked));
+                  }}
+                  onRefreshStatus={refreshAdminBilling}
+                />
+              </div>
+            )}
+            <AdminDashboard
+              onBackToSite={handleLogoutAdmin}
+            />
+          </>
         )}
       </main>
 
